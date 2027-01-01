@@ -1,0 +1,63 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Build outputs
+dist/
+build/
+coverage/
+*.tsbuildinfo
+
+# Environment variables
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Android / Gradle / Native
+apps/mobile/android/.gradle/
+apps/mobile/android/build/
+apps/mobile/android/app/build/
+apps/mobile/android/.cxx/
+apps/mobile/android/app/.cxx/
+apps/mobile/android/.kotlin/
+apps/mobile/android/local.properties
+.c/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.hprof
+*.jks
+*.keystore
+!apps/mobile/android/app/debug.keystore
+
+# React Native / Metro / iOS
+.metro-health-check*
+apps/mobile/.metro-cache/
+apps/mobile/ios/Pods/
+apps/mobile/ios/build/
+*.jsbundle
+
+# Prisma
+apps/backend/generated/
+apps/backend/src/generated/
+*.db
+*.db-journal
+
+# IDE & OS
+.idea/
+*.iml
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.DS_Store
+Thumbs.db

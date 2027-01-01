@@ -1,0 +1,24 @@
+{
+  "name": "spendwise",
+  "version": "0.1.0",
+  "private": true,
+  "description": "SpendWise monorepo — React Native mobile app and Node.js/Express backend",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "npm run build -w @spendwise/shared && npm run build -w @spendwise/backend",
+    "typecheck": "npm run typecheck -w @spendwise/shared && npm run typecheck -w @spendwise/backend && npm run typecheck -w @spendwise/mobile",
+    "test": "npm run test -w @spendwise/shared && npm run test -w @spendwise/backend && npm run test -w @spendwise/mobile",
+    "lint": "npm run lint -w @spendwise/mobile",
+    "dev:backend": "npm run dev -w @spendwise/backend",
+    "start:mobile": "npm run start -w @spendwise/mobile",
+    "android": "npm run android -w @spendwise/mobile",
+    "prisma:validate": "npm run prisma:validate -w @spendwise/backend"
+  },
+  "engines": {
+    "node": ">=24.0.0",
+    "npm": ">=11.0.0"
+  }
+}

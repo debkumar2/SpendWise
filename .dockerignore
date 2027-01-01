@@ -1,0 +1,17 @@
+node_modules
+**/node_modules
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+.c
+.idea
+apps/mobile
+apps/backend/dist
+apps/backend/src/generated
+apps/backend/generated
+docs
+*.log
+*.apk
+*.aab

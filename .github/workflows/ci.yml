@@ -1,0 +1,47 @@
+name: SpendWise CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend-and-shared:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+      - run: npm ci
+      - run: npm run build
+      - run: npm run prisma:validate
+      - run: npm run typecheck
+      - run: npm run test -w @spendwise/shared
+      - run: npm run test -w @spendwise/backend
+
+  mobile-checks-and-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - run: npm ci
+      - run: npm run build -w @spendwise/shared
+      - run: npm run lint
+      - run: npm run typecheck -w @spendwise/mobile
+      - run: npm run test -w @spendwise/mobile
+      - name: Android Kotlin & Unit Tests
+        working-directory: apps/mobile/android
+        run: ./gradlew testDebugUnitTest --no-daemon
+      - name: Android Debug APK Build
+        working-directory: apps/mobile/android
+        run: ./gradlew assembleDebug --no-daemon

@@ -1,0 +1,150 @@
+apply plugin: "com.android.application"
+apply plugin: "org.jetbrains.kotlin.android"
+apply plugin: "com.facebook.react"
+
+/**
+ * This is the configuration block to customize your React Native Android app.
+ * By default you don't need to apply any configuration, just uncomment the lines you need.
+ */
+def resolvePackageDir = { String pkg ->
+    def proc = ["node", "--print", "require.resolve('${pkg}/package.json')"].execute(null, projectDir)
+    def out = new StringBuilder()
+    def err = new StringBuilder()
+    proc.waitForProcessOutput(out, err)
+    def resolved = out.toString().trim()
+    if (proc.exitValue() != 0 || resolved.isEmpty()) {
+        throw new GradleException("Failed to resolve package '${pkg}': ${err.toString()}")
+    }
+    return new File(resolved).parentFile
+}
+
+react {
+    reactNativeDir = resolvePackageDir("react-native")
+    codegenDir = resolvePackageDir("@react-native/codegen")
+    cliFile = new File(resolvePackageDir("react-native"), "cli.js")
+    def hermesBin = org.gradle.internal.os.OperatingSystem.current().isWindows() ? "hermesc.exe" : "hermesc"
+    hermesCommand = new File(resolvePackageDir("hermes-compiler"), "hermesc/%OS-BIN%/${hermesBin}").absolutePath
+
+    /* Autolinking */
+    autolinkLibrariesWithApp()
+}
+
+/**
+ * Set this to true to Run Proguard on Release builds to minify the Java bytecode.
+ */
+def enableProguardInReleaseBuilds = false
+
+/**
+ * The preferred build flavor of JavaScriptCore (JSC)
+ *
+ * For example, to use the international variant, you can use:
+ * `def jscFlavor = io.github.react-native-community:jsc-android-intl:2026004.+`
+ *
+ * The international variant includes ICU i18n library and necessary data
+ * allowing to use e.g. `Date.toLocaleString` and `String.localeCompare` that
+ * give correct results when using with locales other than en-US. Note that
+ * this variant is about 6MiB larger per architecture than default.
+ */
+def jscFlavor = 'io.github.react-native-community:jsc-android:2026004.+'
+
+android {
+    ndkVersion rootProject.ext.ndkVersion
+    buildToolsVersion rootProject.ext.buildToolsVersion
+    compileSdk rootProject.ext.compileSdkVersion
+
+    namespace "com.spendwise"
+    defaultConfig {
+        applicationId "com.spendwise"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode 1
+        versionName "1.0"
+        externalNativeBuild {
+            cmake {
+                arguments "-DCMAKE_OBJECT_PATH_MAX=240"
+            }
+        }
+    }
+    externalNativeBuild {
+        cmake {
+            buildStagingDirectory file("../../../../.c")
+        }
+    }
+    signingConfigs {
+        debug {
+            storeFile file('debug.keystore')
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
+        }
+    }
+    buildTypes {
+        debug {
+            signingConfig signingConfigs.debug
+        }
+        release {
+            // Caution! In production, you need to generate your own keystore file.
+            // see https://reactnative.dev/docs/signed-apk-android.
+            signingConfig signingConfigs.debug
+            minifyEnabled enableProguardInReleaseBuilds
+            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
+        }
+    }
+}
+
+dependencies {
+    // The version of react-native is set by the React Native Gradle Plugin
+    implementation("com.facebook.react:react-android")
+    testImplementation("junit:junit:4.13.2")
+
+    if (hermesEnabled.toBoolean()) {
+        implementation("com.facebook.react:hermes-android")
+    } else {
+        implementation jscFlavor
+    }
+}
+
+// React Native 0.89.1 AARs ship fbjni 0.8.1 requiring NDK r28+ libc++_shared.so symbols
+// (e.g., __cxa_init_primary_exception). Ensure react-android's libc++_shared.so is kept
+// over any older NDK 27 copy produced by local CMake builds during native lib merging.
+tasks.matching { it.name == "mergeDebugNativeLibs" || it.name == "mergeReleaseNativeLibs" }.configureEach { mergeTask ->
+    mergeTask.doLast {
+        def preferredByAbi = [:]
+        mergeTask.inputs.files.files.each { f ->
+            if (!f.exists()) {
+                return
+            }
+            if (f.isDirectory()) {
+                f.eachFileRecurse(groovy.io.FileType.FILES) { child ->
+                    if (child.name == "libc++_shared.so" &&
+                        (child.absolutePath.contains("react-android-") || child.absolutePath.contains("fbjni-"))) {
+                        preferredByAbi[child.parentFile.name] = child
+                    }
+                }
+            } else if (f.name == "libc++_shared.so" &&
+                (f.absolutePath.contains("react-android-") || f.absolutePath.contains("fbjni-"))) {
+                preferredByAbi[f.parentFile.name] = f
+            }
+        }
+        mergeTask.outputs.files.files.each { outDir ->
+            def libRoot = new File(outDir, "lib")
+            if (!libRoot.exists()) {
+                return
+            }
+            libRoot.listFiles()?.each { abiDir ->
+                if (!abiDir.isDirectory()) {
+                    return
+                }
+                def preferred = preferredByAbi[abiDir.name]
+                def target = new File(abiDir, "libc++_shared.so")
+                if (preferred != null && preferred.exists() && target.exists()) {
+                    java.nio.file.Files.copy(
+                        preferred.toPath(),
+                        target.toPath(),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING
+                    )
+                }
+            }
+        }
+    }
+}

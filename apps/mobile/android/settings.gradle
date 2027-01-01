@@ -1,0 +1,15 @@
+pluginManagement {
+    def localPlugin = new File(settingsDir, "../node_modules/@react-native/gradle-plugin")
+    def hoistedPlugin = new File(settingsDir, "../../../node_modules/@react-native/gradle-plugin")
+    def rnGradlePluginDir = localPlugin.exists() ? localPlugin : hoistedPlugin
+    includeBuild(rnGradlePluginDir.absolutePath)
+}
+plugins { id("com.facebook.react.settings") }
+extensions.configure(com.facebook.react.ReactSettingsExtension) { ex ->
+    ex.autolinkLibrariesFromCommand()
+}
+rootProject.name = 'SpendWise'
+include ':app'
+def localPlugin = new File(settingsDir, "../node_modules/@react-native/gradle-plugin")
+def hoistedPlugin = new File(settingsDir, "../../../node_modules/@react-native/gradle-plugin")
+includeBuild((localPlugin.exists() ? localPlugin : hoistedPlugin).absolutePath)

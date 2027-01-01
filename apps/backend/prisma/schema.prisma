@@ -1,0 +1,290 @@
+// SpendWise Prisma Schema (Phase 2 & Phase 3)
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum AccountType {
+  CASH
+  BANK
+}
+
+enum CategoryType {
+  INCOME
+  EXPENSE
+}
+
+enum TransactionType {
+  INCOME
+  EXPENSE
+  TRANSFER
+}
+
+enum TransactionSource {
+  MANUAL
+  UPI_NOTIFICATION
+  STATEMENT_IMPORT
+  RECURRING
+}
+
+enum PaymentMethod {
+  CASH
+  UPI
+  BANK_TRANSFER
+  CARD
+  OTHER
+}
+
+enum BudgetPeriodType {
+  MONTHLY
+  QUARTERLY
+  YEARLY
+}
+
+enum RecurringFrequency {
+  DAILY
+  WEEKLY
+  MONTHLY
+  YEARLY
+}
+
+enum ImportStatus {
+  PREVIEW
+  COMPLETED
+  FAILED
+}
+
+model User {
+  id                     String                  @id @default(uuid()) @db.Uuid
+  name                   String
+  email                  String                  @unique
+  passwordHash           String                  @map("password_hash")
+  currency               String                  @default("INR")
+  createdAt              DateTime                @default(now()) @map("created_at")
+  updatedAt              DateTime                @updatedAt @map("updated_at")
+  refreshTokens          RefreshToken[]
+  accounts               Account[]
+  categories             Category[]
+  transactions           Transaction[]
+  budgets                Budget[]
+  recurringRules         RecurringRule[]
+  importBatches          ImportBatch[]
+  notificationPreference NotificationPreference?
+  notificationEvents     NotificationEventLog[]
+  auditLogs              AuditLog[]
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  tokenHash  String    @unique @map("token_hash")
+  deviceInfo String?   @map("device_info")
+  expiresAt  DateTime  @map("expires_at")
+  revokedAt  DateTime? @map("revoked_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+model Account {
+  id             String          @id @default(uuid()) @db.Uuid
+  userId         String          @map("user_id") @db.Uuid
+  name           String
+  type           AccountType
+  balance        Decimal         @default(0) @db.Decimal(14, 2)
+  institution    String?
+  createdAt      DateTime        @default(now()) @map("created_at")
+  updatedAt      DateTime        @updatedAt @map("updated_at")
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions   Transaction[]   @relation("SourceAccount")
+  transfersIn    Transaction[]   @relation("TransferDestination")
+  recurringRules RecurringRule[]
+  importBatches  ImportBatch[]
+
+  @@unique([userId, name])
+  @@index([userId])
+  @@map("accounts")
+}
+
+model Category {
+  id             String          @id @default(uuid()) @db.Uuid
+  userId         String          @map("user_id") @db.Uuid
+  name           String
+  type           CategoryType
+  icon           String
+  color          String
+  isDefault      Boolean         @default(false) @map("is_default")
+  createdAt      DateTime        @default(now()) @map("created_at")
+  updatedAt      DateTime        @updatedAt @map("updated_at")
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions   Transaction[]
+  budgets        Budget[]
+  recurringRules RecurringRule[]
+
+  @@unique([userId, type, name])
+  @@index([userId, type])
+  @@map("categories")
+}
+
+model Transaction {
+  id                String            @id @default(uuid()) @db.Uuid
+  userId            String            @map("user_id") @db.Uuid
+  accountId         String            @map("account_id") @db.Uuid
+  transferAccountId String?           @map("transfer_account_id") @db.Uuid
+  categoryId        String?           @map("category_id") @db.Uuid
+  recurringRuleId   String?           @map("recurring_rule_id") @db.Uuid
+  importBatchId     String?           @map("import_batch_id") @db.Uuid
+  title             String
+  merchant          String?
+  amount            Decimal           @db.Decimal(14, 2)
+  type              TransactionType
+  source            TransactionSource @default(MANUAL)
+  paymentMethod     PaymentMethod     @map("payment_method")
+  transactionDate   DateTime          @map("transaction_date")
+  notes             String?
+  externalRef       String?           @map("external_ref")
+  createdAt         DateTime          @default(now()) @map("created_at")
+  updatedAt         DateTime          @updatedAt @map("updated_at")
+  user              User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  account           Account           @relation("SourceAccount", fields: [accountId], references: [id], onDelete: Restrict)
+  transferAccount   Account?          @relation("TransferDestination", fields: [transferAccountId], references: [id], onDelete: Restrict)
+  category          Category?         @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  recurringRule     RecurringRule?    @relation(fields: [recurringRuleId], references: [id], onDelete: SetNull)
+  importBatch       ImportBatch?      @relation(fields: [importBatchId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, externalRef])
+  @@index([userId, transactionDate(sort: Desc)])
+  @@index([userId, type, transactionDate])
+  @@index([userId, accountId])
+  @@index([userId, categoryId])
+  @@index([userId, source])
+  @@map("transactions")
+}
+
+model Budget {
+  id              String           @id @default(uuid()) @db.Uuid
+  userId          String           @map("user_id") @db.Uuid
+  categoryId      String?          @map("category_id") @db.Uuid
+  scopeKey        String           @map("scope_key")
+  periodType      BudgetPeriodType @default(MONTHLY) @map("period_type")
+  periodKey       String           @map("period_key")
+  month           Int
+  year            Int
+  amount          Decimal          @db.Decimal(14, 2)
+  rolloverEnabled Boolean          @default(false) @map("rollover_enabled")
+  createdAt       DateTime         @default(now()) @map("created_at")
+  updatedAt       DateTime         @updatedAt @map("updated_at")
+  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category        Category?        @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, periodType, periodKey, scopeKey])
+  @@index([userId, year, month])
+  @@index([userId, periodType, periodKey])
+  @@map("budgets")
+}
+
+model RecurringRule {
+  id                String             @id @default(uuid()) @db.Uuid
+  userId            String             @map("user_id") @db.Uuid
+  accountId         String             @map("account_id") @db.Uuid
+  categoryId        String             @map("category_id") @db.Uuid
+  title             String
+  merchant          String?
+  amount            Decimal            @db.Decimal(14, 2)
+  type              CategoryType
+  paymentMethod     PaymentMethod      @map("payment_method")
+  frequency         RecurringFrequency
+  startDate         DateTime           @map("start_date")
+  nextDueDate       DateTime           @map("next_due_date")
+  lastProcessedDate DateTime?          @map("last_processed_date")
+  isPaused          Boolean            @default(false) @map("is_paused")
+  notes             String?
+  createdAt         DateTime           @default(now()) @map("created_at")
+  updatedAt         DateTime           @updatedAt @map("updated_at")
+  user              User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  account           Account            @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  category          Category           @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  transactions      Transaction[]
+
+  @@index([userId, isPaused, nextDueDate])
+  @@map("recurring_rules")
+}
+
+model ImportBatch {
+  id                    String        @id @default(uuid()) @db.Uuid
+  userId                String        @map("user_id") @db.Uuid
+  accountId             String        @map("account_id") @db.Uuid
+  fileName              String        @map("file_name")
+  fileType              String        @map("file_type")
+  status                ImportStatus  @default(COMPLETED)
+  totalRows             Int           @map("total_rows")
+  importedCount         Int           @map("imported_count")
+  skippedDuplicateCount Int           @map("skipped_duplicate_count")
+  errorCount            Int           @map("error_count")
+  createdAt             DateTime      @default(now()) @map("created_at")
+  user                  User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  account               Account       @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  transactions          Transaction[]
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("import_batches")
+}
+
+model NotificationPreference {
+  id                        String   @id @default(uuid()) @db.Uuid
+  userId                    String   @unique @map("user_id") @db.Uuid
+  budget80Enabled           Boolean  @default(true) @map("budget_80_enabled")
+  budget100Enabled          Boolean  @default(true) @map("budget_100_enabled")
+  budgetExceededEnabled     Boolean  @default(true) @map("budget_exceeded_enabled")
+  recurringReminderEnabled  Boolean  @default(true) @map("recurring_reminder_enabled")
+  largeTransactionEnabled   Boolean  @default(true) @map("large_transaction_enabled")
+  largeTransactionThreshold Decimal  @default(5000) @map("large_transaction_threshold") @db.Decimal(14, 2)
+  monthlyReportEnabled      Boolean  @default(true) @map("monthly_report_enabled")
+  importCompleteEnabled     Boolean  @default(true) @map("import_complete_enabled")
+  duplicateAlertEnabled     Boolean  @default(true) @map("duplicate_alert_enabled")
+  upiDetectionEnabled       Boolean  @default(false) @map("upi_detection_enabled")
+  updatedAt                 DateTime @updatedAt @map("updated_at")
+  user                      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notification_preferences")
+}
+
+model NotificationEventLog {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  eventKey  String    @map("event_key")
+  type      String
+  title     String
+  body      String
+  readAt    DateTime? @map("read_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, eventKey])
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("notification_event_logs")
+}
+
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  action     String
+  entityType String   @map("entity_type")
+  entityId   String?  @map("entity_id")
+  metadata   String?
+  createdAt  DateTime @default(now()) @map("created_at")
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("audit_logs")
+}
