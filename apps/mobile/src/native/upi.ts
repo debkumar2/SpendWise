@@ -6,6 +6,8 @@ interface SpendWiseUpiNative {
   openNotificationAccessSettings(): Promise<boolean>;
   isDetectionEnabled(): Promise<boolean>;
   setDetectionEnabled(enabled: boolean): Promise<boolean>;
+  isAutoRecordEnabled(): Promise<boolean>;
+  setAutoRecordEnabled(enabled: boolean): Promise<boolean>;
   getPendingDrafts(): Promise<string>;
   dismissDraft(id: string): Promise<boolean>;
   clearDrafts(): Promise<boolean>;
@@ -16,6 +18,7 @@ interface SpendWiseUpiNative {
 const nativeUpi = NativeModules.SpendWiseUpi as SpendWiseUpiNative | undefined;
 
 let memoryEnabled = false;
+let memoryAutoRecord = true;
 let memoryDrafts: UpiParsedDraft[] = [];
 
 export const upiBridge = {
@@ -45,6 +48,19 @@ export const upiBridge = {
       return enabled;
     }
     return nativeUpi.setDetectionEnabled(enabled);
+  },
+
+  async isAutoRecordEnabled(): Promise<boolean> {
+    if (!nativeUpi) return memoryAutoRecord;
+    return nativeUpi.isAutoRecordEnabled();
+  },
+
+  async setAutoRecordEnabled(enabled: boolean): Promise<boolean> {
+    if (!nativeUpi) {
+      memoryAutoRecord = enabled;
+      return enabled;
+    }
+    return nativeUpi.setAutoRecordEnabled(enabled);
   },
 
   async getPendingDrafts(): Promise<UpiParsedDraft[]> {

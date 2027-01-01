@@ -236,8 +236,13 @@ test('Accounts, Transactions atomic balance integrity, Budgets, Dashboard, Analy
     assert.equal(dash.data.totalAvailableBalance, 20300.75);
     assert.equal(dash.data.monthlyIncome, 5000.25);
     assert.equal(dash.data.monthlyExpenses, 2200);
+    assert.equal(dash.data.netSavings, 2800.25);
     assert.equal(dash.data.remainingMonthlyBudget, 7800);
     assert.equal(dash.data.categoryBreakdown[0].categoryName, 'Travel');
+    assert.equal(dash.data.incomeSources[0].label, 'Freelance Bonus');
+    assert.equal(dash.data.incomeSources[0].amount, 5000.25);
+    assert.equal(dash.data.expenseMerchants[0].label, 'Flight Ticket');
+    assert.equal(dash.data.expenseMerchants[0].amount, 2200);
 
     // Analytics overview check
     const analytics = await apiJson(srv.baseUrl, '/analytics/overview', { token: tokenA });

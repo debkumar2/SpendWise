@@ -18,6 +18,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ApiClientError } from '../../api/client';
 import { authApi } from '../../api/endpoints';
 import { Card } from '../../components/ui/Card';
+import { DEFAULT_API_ORIGIN } from '../../config/api';
 import { FormInput } from '../../components/ui/FormInput';
 import { PrimaryButton } from '../../components/ui/PrimaryButton';
 import { ErrorBanner } from '../../components/ui/StateViews';
@@ -146,7 +147,7 @@ export function LoginScreen({ navigation }: Props): React.JSX.Element {
                 onChangeText={setServerOriginDraft}
                 autoCapitalize="none"
                 autoCorrect={false}
-                helperText="Default on Android Emulator is http://10.0.2.2:4000"
+                helperText={`Default server: ${DEFAULT_API_ORIGIN}`}
               />
             ) : null}
           </Card>

@@ -63,6 +63,7 @@ export type {
   CategoryDto,
   CategorySpendingPoint,
   CategoryType,
+  CounterpartySummaryPoint,
   DashboardSummaryResponse,
   IncomeExpensePoint,
   MonthlySpendingSummary,

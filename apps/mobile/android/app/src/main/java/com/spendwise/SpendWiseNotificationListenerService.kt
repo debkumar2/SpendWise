@@ -17,7 +17,13 @@ class SpendWiseNotificationListenerService : NotificationListenerService() {
     val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
     val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()
     val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
-    val body = (bigText ?: text).orEmpty()
+    val subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()
+    val textLines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
+      ?.mapNotNull { line -> line?.toString()?.takeIf { it.isNotBlank() } }
+      ?.joinToString("\n")
+    val body = listOf(bigText, text, textLines, subText)
+      .firstOrNull { !it.isNullOrBlank() }
+      .orEmpty()
 
     val parsed = UpiNotificationParser.parse(
       packageName = sbn.packageName.orEmpty(),

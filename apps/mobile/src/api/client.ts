@@ -25,6 +25,8 @@ export interface RequestOptions {
   timeoutMs?: number;
 }
 
+const DEFAULT_REQUEST_TIMEOUT_MS = 65000;
+
 let activeRefreshPromise: Promise<string | null> | null = null;
 
 async function refreshSessionToken(): Promise<string | null> {
@@ -40,7 +42,7 @@ async function refreshSessionToken(): Promise<string | null> {
     }
 
     try {
-      const response = await fetch(
+      const response = await performFetch(
         `${store.getApiBaseUrl()}${AUTH_ROUTE_PREFIX}/refresh`,
         {
           method: 'POST',
@@ -50,6 +52,7 @@ async function refreshSessionToken(): Promise<string | null> {
           },
           body: JSON.stringify({ refreshToken }),
         },
+        DEFAULT_REQUEST_TIMEOUT_MS,
       );
       if (!response.ok) {
         await useAuthStore.getState().clearSession();
@@ -115,7 +118,7 @@ export async function apiRequest<T>(
     method = 'GET',
     body,
     authenticated = true,
-    timeoutMs = 15000,
+    timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
   } = options;
 
   const store = useAuthStore.getState();
@@ -184,7 +187,7 @@ export async function apiRequest<T>(
 export async function apiMultipartRequest<T>(
   path: string,
   formData: FormData,
-  timeoutMs = 30000,
+  timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
 ): Promise<T> {
   const store = useAuthStore.getState();
   const baseUrl = store.getApiBaseUrl();
@@ -234,7 +237,7 @@ export async function apiMultipartRequest<T>(
 
 export async function apiBinaryBase64Download(
   path: string,
-  timeoutMs = 30000,
+  timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
 ): Promise<string> {
   const store = useAuthStore.getState();
   const baseUrl = store.getApiBaseUrl();

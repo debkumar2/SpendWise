@@ -64,6 +64,60 @@ test('UPI notification parser extracts payments safely and rejects OTPs', () => 
   assert.ok(parsedIncome);
   assert.equal(parsedIncome.amount, 2500);
   assert.equal(parsedIncome.type, 'INCOME');
+  assert.equal(parsedIncome.merchant, 'Rahul Sharma');
+
+  const gpayPaidYou = shared.parseUpiNotificationText(
+    'com.google.android.apps.nbu.paisa.user',
+    'Rahul Sharma',
+    'Paid you ₹500.00',
+  );
+  assert.ok(gpayPaidYou);
+  assert.equal(gpayPaidYou.amount, 500);
+  assert.equal(gpayPaidYou.type, 'INCOME');
+  assert.equal(gpayPaidYou.merchant, 'Rahul Sharma');
+
+  const collectIgnored = shared.parseUpiNotificationText(
+    'com.google.android.apps.nbu.paisa.user',
+    'Amit Kumar',
+    'Requested ₹500 from you',
+  );
+  assert.equal(collectIgnored, null);
+
+  const smsSalary = shared.parseUpiNotificationText(
+    'com.google.android.apps.messaging',
+    'HDFCBK',
+    'Salary of Rs. 20,000.00 credited to HDFC A/c XX1234',
+  );
+  assert.ok(smsSalary);
+  assert.equal(smsSalary.amount, 20000);
+  assert.equal(smsSalary.type, 'INCOME');
+  assert.equal(smsSalary.merchant, 'Salary');
+  assert.equal(smsSalary.suggestedCategoryName, 'Salary');
+
+  const smsDebit = shared.parseUpiNotificationText(
+    'com.samsung.android.messaging',
+    'HDFCBK',
+    'Rs. 450.00 debited from A/c XX1234 to UPI/ZOMATO',
+  );
+  assert.ok(smsDebit);
+  assert.equal(smsDebit.amount, 450);
+  assert.equal(smsDebit.type, 'EXPENSE');
+  assert.equal(smsDebit.merchant, 'ZOMATO');
+  assert.equal(smsDebit.suggestedCategoryName, 'Food');
+
+  const casualSms = shared.parseUpiNotificationText(
+    'com.google.android.apps.messaging',
+    'Friend',
+    'Hey I paid Rs 500 for lunch today',
+  );
+  assert.equal(casualSms, null);
+
+  const balanceOnlySms = shared.parseUpiNotificationText(
+    'com.google.android.apps.messaging',
+    'HDFCBK',
+    'Available balance in A/c XX1234 is Rs. 20,000.00',
+  );
+  assert.equal(balanceOnlySms, null);
 
   const otpRejected = shared.parseUpiNotificationText(
     'com.phonepe.app',

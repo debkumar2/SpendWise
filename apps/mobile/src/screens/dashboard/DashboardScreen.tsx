@@ -1,3 +1,4 @@
+import type { CounterpartySummaryPoint } from '@spendwise/shared';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import type { CompositeNavigationProp } from '@react-navigation/native';
@@ -32,6 +33,7 @@ import { localStorageBridge } from '../../native/storage';
 import { upiBridge } from '../../native/upi';
 import type { MainTabParamList, RootStackParamList } from '../../navigation/types';
 import { useAuthStore } from '../../state/authStore';
+import { processAutoDetectedDrafts } from '../../storage/autoUpiRecorder';
 import { getOfflineQueueItems, syncOfflineQueueNow } from '../../storage/offlineQueue';
 import { COLORS, RADII, SPACING } from '../../theme/tokens';
 import {
@@ -52,6 +54,7 @@ export function DashboardScreen(): React.JSX.Element {
 
   const [offlineCount, setOfflineCount] = useState(0);
   const [upiPendingCount, setUpiPendingCount] = useState(0);
+  const [autoTrackingReady, setAutoTrackingReady] = useState(true);
   const [syncing, setSyncing] = useState(false);
 
   const dashboardQuery = useQuery({
@@ -65,16 +68,20 @@ export function DashboardScreen(): React.JSX.Element {
 
   const refreshLocalCounts = useCallback(async () => {
     try {
-      const [queue, drafts] = await Promise.all([
+      await processAutoDetectedDrafts(queryClient);
+      const [queue, drafts, granted, enabled] = await Promise.all([
         getOfflineQueueItems(),
         upiBridge.getPendingDrafts(),
+        upiBridge.isNotificationAccessGranted(),
+        upiBridge.isDetectionEnabled(),
       ]);
       setOfflineCount(queue.length);
       setUpiPendingCount(drafts.length);
+      setAutoTrackingReady(!upiBridge.isSupported() || (granted && enabled));
     } catch {
       // Ignore native bridge unavailability in non-Android environments
     }
-  }, []);
+  }, [queryClient]);
 
   useFocusEffect(
     useCallback(() => {
@@ -144,6 +151,19 @@ export function DashboardScreen(): React.JSX.Element {
           <CloudOff size={18} color={COLORS.warning} />
           <Text style={styles.bannerText}>
             {offlineCount} offline transaction(s) queued. Tap to sync now.
+          </Text>
+        </Pressable>
+      ) : null}
+
+      {!autoTrackingReady ? (
+        <Pressable
+          onPress={() => navigation.navigate('UpiReview')}
+          style={styles.upiBanner}
+        >
+          <BellRing size={18} color={COLORS.primaryDark} />
+          <Text style={styles.upiBannerText}>
+            Enable Automatic UPI &amp; Bank SMS Tracking to record salary &amp; spending
+            automatically.
           </Text>
         </Pressable>
       ) : null}
@@ -263,6 +283,27 @@ export function DashboardScreen(): React.JSX.Element {
         </Card>
       </View>
 
+      <Card style={styles.netCalcCard}>
+        <View>
+          <Text style={styles.kpiLabel}>Net Calculation This Month (Income - Spent)</Text>
+          <Text
+            style={[
+              styles.netCalcValue,
+              {
+                color:
+                  (data?.netSavings ?? 0) < 0 ? COLORS.expense : COLORS.income,
+              },
+            ]}
+          >
+            {formatCurrency(data?.netSavings ?? 0, true)}
+          </Text>
+        </View>
+        <Badge
+          label={(data?.netSavings ?? 0) >= 0 ? 'Remaining' : 'Deficit'}
+          tone={(data?.netSavings ?? 0) >= 0 ? 'income' : 'expense'}
+        />
+      </Card>
+
       <Card>
         <View style={styles.budgetRow}>
           <View>
@@ -327,6 +368,22 @@ export function DashboardScreen(): React.JSX.Element {
         <Text style={styles.cardSubtitle}>Current month distribution</Text>
         <CategoryBreakdownChart items={data?.categoryBreakdown ?? []} />
       </Card>
+
+      <CounterpartySummaryCard
+        title="Who Gave You Money"
+        subtitle="Salary & incoming payments this month"
+        items={data?.incomeSources ?? []}
+        amountColor={COLORS.income}
+        emptyText="Incoming salary and UPI credits will summarize automatically here."
+      />
+
+      <CounterpartySummaryCard
+        title="Where You Spent"
+        subtitle="Top merchants & recipients this month"
+        items={data?.expenseMerchants ?? []}
+        amountColor={COLORS.expense}
+        emptyText="Expenses paid via UPI, bank SMS, or manual entry will appear here."
+      />
 
       <Card>
         <View style={styles.sectionHeader}>
@@ -393,6 +450,55 @@ export function DashboardScreen(): React.JSX.Element {
         )}
       </Card>
     </ScrollView>
+  );
+}
+
+function CounterpartySummaryCard({
+  title,
+  subtitle,
+  items,
+  amountColor,
+  emptyText,
+}: {
+  title: string;
+  subtitle: string;
+  items: CounterpartySummaryPoint[];
+  amountColor: string;
+  emptyText: string;
+}): React.JSX.Element {
+  return (
+    <Card>
+      <Text style={styles.cardTitle}>{title}</Text>
+      <Text style={styles.cardSubtitle}>{subtitle}</Text>
+      {items.length === 0 ? (
+        <Text style={styles.emptySummaryText}>{emptyText}</Text>
+      ) : (
+        <View style={styles.summaryList}>
+          {items.slice(0, 6).map((item, idx) => (
+            <View
+              key={`${item.label}-${idx}`}
+              style={[
+                styles.summaryRow,
+                idx < Math.min(items.length, 6) - 1 && styles.txDivider,
+              ]}
+            >
+              <View style={styles.txInfo}>
+                <Text style={styles.txTitle} numberOfLines={1}>
+                  {item.label}
+                </Text>
+                <Text style={styles.txMeta}>
+                  {item.count} {item.count === 1 ? 'transaction' : 'transactions'} ·{' '}
+                  {item.percentage.toFixed(1)}%
+                </Text>
+              </View>
+              <Text style={[styles.txAmount, { color: amountColor }]}>
+                {formatCurrency(item.amount, true)}
+              </Text>
+            </View>
+          ))}
+        </View>
+      )}
+    </Card>
   );
 }
 
@@ -531,6 +637,30 @@ const styles = StyleSheet.create({
     fontSize: 20,
     fontWeight: '800',
     marginTop: SPACING.xxs,
+  },
+  netCalcCard: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  netCalcValue: {
+    fontSize: 22,
+    fontWeight: '800',
+    marginTop: 2,
+  },
+  summaryList: {
+    marginTop: SPACING.xxs,
+  },
+  summaryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: SPACING.sm,
+    gap: SPACING.sm,
+  },
+  emptySummaryText: {
+    fontSize: 13,
+    color: COLORS.textMuted,
   },
   budgetRow: {
     flexDirection: 'row',

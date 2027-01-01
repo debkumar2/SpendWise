@@ -7,6 +7,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   Alert,
   AppState,
+  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -15,7 +16,7 @@ import {
   View,
 } from 'react-native';
 import { ApiClientError } from '../../api/client';
-import { accountsApi, categoriesApi, transactionsApi } from '../../api/endpoints';
+import { categoriesApi, transactionsApi } from '../../api/endpoints';
 import { notificationsApi } from '../../api/phase3Endpoints';
 import { invalidateFinanceQueries, queryKeys } from '../../api/queryKeys';
 import { Card } from '../../components/ui/Card';
@@ -23,6 +24,11 @@ import { PrimaryButton } from '../../components/ui/PrimaryButton';
 import { Badge, EmptyState, LoadingState } from '../../components/ui/StateViews';
 import { upiBridge } from '../../native/upi';
 import type { RootStackParamList } from '../../navigation/types';
+import {
+  ensureTargetAccountForAutoRecord,
+  inferPaymentMethodFromDraft,
+  processAutoDetectedDrafts,
+} from '../../storage/autoUpiRecorder';
 import { COLORS, RADII, SPACING } from '../../theme/tokens';
 import { formatCurrency, formatShortDate } from '../../utils/format';
 
@@ -32,13 +38,10 @@ export function UpiReviewScreen(): React.JSX.Element {
 
   const [permissionGranted, setPermissionGranted] = useState(false);
   const [detectionEnabled, setDetectionEnabled] = useState(false);
+  const [autoRecordEnabled, setAutoRecordEnabled] = useState(true);
   const [drafts, setDrafts] = useState<UpiParsedDraft[]>([]);
   const [loadingNative, setLoadingNative] = useState(true);
 
-  const accountsQuery = useQuery({
-    queryKey: queryKeys.accounts,
-    queryFn: accountsApi.list,
-  });
   const categoriesQuery = useQuery({
     queryKey: queryKeys.categories(),
     queryFn: () => categoriesApi.list(),
@@ -46,18 +49,23 @@ export function UpiReviewScreen(): React.JSX.Element {
 
   const refreshStatusAndDrafts = useCallback(async () => {
     try {
-      const [granted, enabled, pending] = await Promise.all([
+      const [granted, enabled, autoRec] = await Promise.all([
         upiBridge.isNotificationAccessGranted(),
         upiBridge.isDetectionEnabled(),
-        upiBridge.getPendingDrafts(),
+        upiBridge.isAutoRecordEnabled(),
       ]);
       setPermissionGranted(granted);
       setDetectionEnabled(enabled);
+      setAutoRecordEnabled(autoRec);
+      if (enabled && autoRec) {
+        await processAutoDetectedDrafts(queryClient);
+      }
+      const pending = await upiBridge.getPendingDrafts();
       setDrafts(pending);
     } finally {
       setLoadingNative(false);
     }
-  }, []);
+  }, [queryClient]);
 
   useFocusEffect(
     useCallback(() => {
@@ -84,15 +92,24 @@ export function UpiReviewScreen(): React.JSX.Element {
     await upiBridge.setDetectionEnabled(next);
     setDetectionEnabled(next);
     notificationsApi.updatePreferences({ upiDetectionEnabled: next }).catch(() => undefined);
+    if (next && autoRecordEnabled) {
+      await processAutoDetectedDrafts(queryClient);
+      await refreshStatusAndDrafts();
+    }
+  };
+
+  const toggleAutoRecord = async (next: boolean) => {
+    await upiBridge.setAutoRecordEnabled(next);
+    setAutoRecordEnabled(next);
+    if (next && detectionEnabled) {
+      await processAutoDetectedDrafts(queryClient);
+      await refreshStatusAndDrafts();
+    }
   };
 
   const quickConfirmMutation = useMutation({
     mutationFn: async (draft: UpiParsedDraft) => {
-      const accounts = accountsQuery.data?.items ?? [];
-      if (accounts.length === 0) {
-        throw new Error('Create a Bank or Cash account first before confirming.');
-      }
-      const bankFirst = accounts.find((a) => a.type === 'BANK') ?? accounts[0]!;
+      const targetAccount = await ensureTargetAccountForAutoRecord();
       const cats = (categoriesQuery.data?.items ?? []).filter((c) => c.type === draft.type);
       const matchedCat =
         cats.find(
@@ -108,8 +125,8 @@ export function UpiReviewScreen(): React.JSX.Element {
         amount: draft.amount,
         type: draft.type,
         categoryId: matchedCat.id,
-        accountId: bankFirst.id,
-        paymentMethod: 'UPI',
+        accountId: targetAccount.id,
+        paymentMethod: inferPaymentMethodFromDraft(draft),
         transactionDate: draft.detectedAt,
         source: 'UPI_NOTIFICATION',
         externalRef: draft.fingerprintHash,
@@ -147,24 +164,25 @@ export function UpiReviewScreen(): React.JSX.Element {
       <Card style={styles.privacyCard}>
         <View style={styles.rowHeader}>
           <ShieldCheck size={20} color={COLORS.primary} />
-          <Text style={styles.cardTitle}>Privacy-First UPI Detection</Text>
+          <Text style={styles.cardTitle}>Automatic UPI &amp; Bank SMS Tracking</Text>
         </View>
         <Text style={styles.bodyText}>
-          When enabled, SpendWise reads payment notifications locally from supported UPI apps
-          (Google Pay, PhonePe, Paytm, BHIM, Amazon Pay) to extract amount, merchant, and suggested
-          category.
+          When enabled, SpendWise reads payment alerts locally from UPI apps (Google Pay, PhonePe,
+          Paytm, BHIM, Amazon Pay, CRED) and SMS/Bank notifications (salary credits, UPI transfers,
+          and debits) to track who paid you and where you spent.
         </Text>
         <Text style={styles.privacyPoints}>
-          • OTPs, PINs, passwords, and unrelated notifications are strictly ignored.{'\n'}
-          • Complete notification text is never sent to the backend.{'\n'}
-          • Nothing is recorded to your ledger without your explicit confirmation.
+          • OTPs, PINs, passwords, collect requests, and casual chats are ignored.{'\n'}
+          • Complete notification text never leaves your device.{'\n'}
+          • Turn on Auto-Record below to add income &amp; expenses automatically without manual
+          approval every time.
         </Text>
       </Card>
 
       <Card>
         <View style={styles.switchRow}>
           <View style={styles.switchInfo}>
-            <Text style={styles.cardTitle}>Enable UPI Notification Detection</Text>
+            <Text style={styles.cardTitle}>Enable Notification &amp; SMS Detection</Text>
             <Text style={styles.mutedText}>
               Android listener access: {permissionGranted ? 'Granted' : 'Not granted yet'}
             </Text>
@@ -179,15 +197,61 @@ export function UpiReviewScreen(): React.JSX.Element {
           />
         </View>
 
-        {!permissionGranted ? (
-          <PrimaryButton
-            label="Grant Android Notification Access"
-            variant="secondary"
-            onPress={() => {
-              upiBridge.openNotificationAccessSettings().catch(() => undefined);
+        <View style={[styles.switchRow, styles.secondarySwitchRow]}>
+          <View style={styles.switchInfo}>
+            <Text style={styles.cardTitle}>Auto-Record Transactions Automatically</Text>
+            <Text style={styles.mutedText}>
+              Saves salary, received money, and expenses straight into your Primary Bank Account
+              without manual confirmation.
+            </Text>
+          </View>
+          <Switch
+            value={autoRecordEnabled}
+            onValueChange={(v) => {
+              toggleAutoRecord(v).catch(() => undefined);
             }}
-            style={styles.permBtn}
+            trackColor={{ true: COLORS.primaryTint, false: COLORS.borderStrong }}
+            thumbColor={autoRecordEnabled ? COLORS.primary : COLORS.surfaceMuted}
           />
+        </View>
+
+        {!permissionGranted ? (
+          <View style={styles.restrictedBox}>
+            <Text style={styles.restrictedTitle}>
+              Android 13+ Showing "App was denied access"?
+            </Text>
+            <Text style={styles.restrictedSteps}>
+              Because this APK was installed outside the Play Store, Android hides restricted
+              notification access until unlocked once:{'\n'}
+              1. Tap Grant Android Notification Access below and tap SpendWise (close the warning
+              if it denies access).{'\n'}
+              2. Tap Open SpendWise App Info → tap ⋮ (top-right corner) → Allow restricted
+              settings.{'\n'}
+              3. Return to Notification access and turn SpendWise ON, plus turn the switch above
+              ON.
+            </Text>
+            <PrimaryButton
+              label="Grant Android Notification Access"
+              variant="secondary"
+              onPress={() => {
+                upiBridge.openNotificationAccessSettings().catch(() => undefined);
+              }}
+              style={styles.permBtn}
+            />
+            <PrimaryButton
+              label="Open SpendWise App Info"
+              variant="secondary"
+              onPress={() => {
+                Linking.openSettings().catch(() => undefined);
+              }}
+              style={styles.permBtn}
+            />
+          </View>
+        ) : !detectionEnabled ? (
+          <Text style={styles.enableHintText}>
+            Android permission is granted — turn ON the switch above to detect incoming and
+            outgoing UPI payments.
+          </Text>
         ) : null}
       </Card>
 
@@ -310,6 +374,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: SPACING.sm,
   },
+  secondarySwitchRow: {
+    marginTop: SPACING.md,
+    paddingTop: SPACING.md,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+  },
   switchInfo: {
     flex: 1,
   },
@@ -320,6 +390,31 @@ const styles = StyleSheet.create({
   },
   permBtn: {
     marginTop: SPACING.sm,
+  },
+  restrictedBox: {
+    marginTop: SPACING.sm,
+    padding: SPACING.sm,
+    borderRadius: RADII.md,
+    backgroundColor: COLORS.warningTint,
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+  },
+  restrictedTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: COLORS.warning,
+    marginBottom: 4,
+  },
+  restrictedSteps: {
+    fontSize: 12,
+    color: COLORS.textSecondary,
+    lineHeight: 18,
+  },
+  enableHintText: {
+    marginTop: SPACING.sm,
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.primaryDark,
   },
   sectionHeader: {
     flexDirection: 'row',

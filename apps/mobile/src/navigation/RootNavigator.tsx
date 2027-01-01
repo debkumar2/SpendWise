@@ -42,6 +42,8 @@ import { TransactionFormScreen } from '../screens/transactions/TransactionFormSc
 import { TransactionsScreen } from '../screens/transactions/TransactionsScreen';
 import { UpiReviewScreen } from '../screens/upi/UpiReviewScreen';
 import { useAuthStore } from '../state/authStore';
+import { upiBridge } from '../native/upi';
+import { processAutoDetectedDrafts } from '../storage/autoUpiRecorder';
 import { syncOfflineQueueNow } from '../storage/offlineQueue';
 import { COLORS, SPACING } from '../theme/tokens';
 import type {
@@ -220,13 +222,23 @@ export function RootNavigator(): React.JSX.Element {
 
   useEffect(() => {
     if (!token) return;
-    syncOfflineQueueNow(queryClient).catch(() => undefined);
-    const sub = AppState.addEventListener('change', (state) => {
+    const syncAndAutoRecord = () => {
+      syncOfflineQueueNow(queryClient).catch(() => undefined);
+      processAutoDetectedDrafts(queryClient).catch(() => undefined);
+    };
+    syncAndAutoRecord();
+    const subApp = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
-        syncOfflineQueueNow(queryClient).catch(() => undefined);
+        syncAndAutoRecord();
       }
     });
-    return () => sub.remove();
+    const unsubUpi = upiBridge.subscribeDraftDetected(() => {
+      processAutoDetectedDrafts(queryClient).catch(() => undefined);
+    });
+    return () => {
+      subApp.remove();
+      unsubUpi();
+    };
   }, [queryClient, token]);
 
   if (!isHydrated || (token && !user && meQuery.isLoading)) {

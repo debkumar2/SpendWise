@@ -83,6 +83,26 @@ class SpendWiseUpiModule(reactContext: ReactApplicationContext) :
   }
 
   @ReactMethod
+  fun isAutoRecordEnabled(promise: Promise) {
+    try {
+      val stored = db.getSetting(SETTING_AUTO_RECORD_ENABLED)
+      promise.resolve(stored != "false")
+    } catch (e: Exception) {
+      promise.reject("UPI_SETTING_READ_ERROR", e.message, e)
+    }
+  }
+
+  @ReactMethod
+  fun setAutoRecordEnabled(enabled: Boolean, promise: Promise) {
+    try {
+      db.setSetting(SETTING_AUTO_RECORD_ENABLED, if (enabled) "true" else "false")
+      promise.resolve(enabled)
+    } catch (e: Exception) {
+      promise.reject("UPI_SETTING_WRITE_ERROR", e.message, e)
+    }
+  }
+
+  @ReactMethod
   fun getPendingDrafts(promise: Promise) {
     try {
       promise.resolve(db.getPendingUpiDraftsJson())
@@ -123,6 +143,7 @@ class SpendWiseUpiModule(reactContext: ReactApplicationContext) :
 
   companion object {
     const val SETTING_UPI_ENABLED = "upi_detection_enabled"
+    const val SETTING_AUTO_RECORD_ENABLED = "upi_auto_record_enabled"
     const val EVENT_DRAFT_DETECTED = "SpendWiseUpiDraftDetected"
 
     @Volatile

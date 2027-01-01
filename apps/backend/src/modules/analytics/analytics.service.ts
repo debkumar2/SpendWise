@@ -8,6 +8,7 @@ import {
   type AnalyticsOverviewResponse,
   type AnalyticsQuery,
   type CategorySpendingPoint,
+  type CounterpartySummaryPoint,
   type DashboardSummaryResponse,
   type IncomeExpensePoint,
   type MonthlySpendingSummary,
@@ -31,6 +32,8 @@ import type { BudgetsService } from '../budgets/budgets.service.js';
 import { toTransactionDto, TRANSACTION_INCLUDE, type TransactionRow } from '../transactions/transactions.service.js';
 
 interface AggregatableTransaction {
+  title: string;
+  merchant: string | null;
   amount: Parameters<typeof decimalToNumber>[0];
   type: TransactionType;
   transactionDate: Date;
@@ -40,6 +43,48 @@ interface AggregatableTransaction {
     icon: string;
     color: string;
   } | null;
+}
+
+function buildCounterpartyBreakdown(
+  rows: AggregatableTransaction[],
+  targetType: 'INCOME' | 'EXPENSE',
+  totalPaise: number,
+  limit = 8,
+): CounterpartySummaryPoint[] {
+  const map = new Map<string, { label: string; paise: number; count: number }>();
+
+  for (const row of rows) {
+    if (row.type !== targetType) {
+      continue;
+    }
+    const rawLabel = (row.merchant?.trim() || row.title.trim() || 'Other').slice(0, 60);
+    const key = rawLabel.toLowerCase();
+    const paise = toPaise(decimalToNumber(row.amount));
+    const existing = map.get(key);
+    if (existing) {
+      existing.paise += paise;
+      existing.count += 1;
+    } else {
+      map.set(key, {
+        label: rawLabel,
+        paise,
+        count: 1,
+      });
+    }
+  }
+
+  return Array.from(map.values())
+    .sort((a, b) => b.paise - a.paise)
+    .slice(0, limit)
+    .map((entry) => ({
+      label: entry.label,
+      amount: fromPaise(entry.paise),
+      count: entry.count,
+      percentage:
+        totalPaise > 0
+          ? Number(((entry.paise / totalPaise) * 100).toFixed(1))
+          : 0,
+    }));
 }
 
 export function buildCategoryBreakdown(
@@ -120,6 +165,8 @@ export class AnalyticsService {
           },
         },
         select: {
+          title: true,
+          merchant: true,
           amount: true,
           type: true,
           transactionDate: true,
@@ -199,6 +246,8 @@ export class AnalyticsService {
       overallBudget: budgetsSummary.overallBudget,
       incomeVsExpenseSeries,
       categoryBreakdown: buildCategoryBreakdown(monthRows, monthExpensePaise),
+      incomeSources: buildCounterpartyBreakdown(monthRows, 'INCOME', monthIncomePaise),
+      expenseMerchants: buildCounterpartyBreakdown(monthRows, 'EXPENSE', monthExpensePaise),
       recentTransactions: recentRows.map((row) =>
         toTransactionDto(row as TransactionRow),
       ),

@@ -13,7 +13,10 @@ import {
   syncOfflineQueueNow,
 } from '../src/storage/offlineQueue';
 import { upiBridge } from '../src/native/upi';
+import { accountsApi, categoriesApi, transactionsApi } from '../src/api/endpoints';
+import { buildApiBaseUrl, PRODUCTION_API_ORIGIN } from '../src/config/api';
 import { useAuthStore } from '../src/state/authStore';
+import { processAutoDetectedDrafts } from '../src/storage/autoUpiRecorder';
 
 jest.mock('react-native-keychain', () => ({
   ACCESSIBLE: {
@@ -177,5 +180,117 @@ describe('SpendWise Phase 3 mobile capabilities', () => {
     const rendered = JSON.stringify(populatedTree?.toJSON());
     expect(rendered).toContain('Expenses');
     expect(rendered).toContain('Savings');
+  });
+
+  test('PRODUCTION_API_ORIGIN resolves cleanly to Render /api/v1 base URL', () => {
+    expect(PRODUCTION_API_ORIGIN).toBe('https://spendwise-api-vrbq.onrender.com');
+    expect(buildApiBaseUrl(PRODUCTION_API_ORIGIN)).toBe(
+      'https://spendwise-api-vrbq.onrender.com/api/v1',
+    );
+  });
+
+  test('processAutoDetectedDrafts ensures default bank account and auto-records income/expense drafts', async () => {
+    useAuthStore.setState({ token: 'mock-jwt' });
+    jest.spyOn(upiBridge, 'isDetectionEnabled').mockResolvedValue(true);
+    jest.spyOn(upiBridge, 'isAutoRecordEnabled').mockResolvedValue(true);
+    jest.spyOn(upiBridge, 'getPendingDrafts').mockResolvedValue([
+      {
+        id: 'draft-salary-1',
+        appPackage: 'com.google.android.apps.messaging',
+        appName: 'Messages',
+        amount: 20000,
+        type: 'INCOME',
+        merchant: 'Salary',
+        suggestedCategoryName: 'Salary',
+        detectedAt: '2027-01-01T08:00:00.000Z',
+        fingerprintHash: 'upi:salary20k',
+      },
+      {
+        id: 'draft-food-1',
+        appPackage: 'com.google.android.apps.nbu.paisa.user',
+        appName: 'Google Pay',
+        amount: 450,
+        type: 'EXPENSE',
+        merchant: 'Zomato',
+        suggestedCategoryName: 'Food',
+        detectedAt: '2027-01-01T09:00:00.000Z',
+        fingerprintHash: 'upi:zomato450',
+      },
+    ]);
+    const dismissSpy = jest.spyOn(upiBridge, 'dismissDraft').mockResolvedValue(undefined);
+    jest.spyOn(accountsApi, 'list').mockResolvedValue({ items: [], totalAvailableBalance: 0 });
+    const createAccSpy = jest.spyOn(accountsApi, 'create').mockResolvedValue({
+      account: {
+        id: 'acc-primary',
+        name: 'Primary Bank Account',
+        type: 'BANK',
+        balance: 0,
+        institution: null,
+        createdAt: '2027-01-01T08:00:00.000Z',
+        updatedAt: '2027-01-01T08:00:00.000Z',
+      },
+    });
+    jest.spyOn(categoriesApi, 'list').mockResolvedValue({
+      items: [
+        {
+          id: 'cat-salary',
+          name: 'Salary',
+          type: 'INCOME',
+          icon: 'briefcase',
+          color: '#15803D',
+          isDefault: true,
+          createdAt: '2027-01-01T08:00:00.000Z',
+          updatedAt: '2027-01-01T08:00:00.000Z',
+        },
+        {
+          id: 'cat-food',
+          name: 'Food',
+          type: 'EXPENSE',
+          icon: 'utensils',
+          color: '#F59E0B',
+          isDefault: true,
+          createdAt: '2027-01-01T08:00:00.000Z',
+          updatedAt: '2027-01-01T08:00:00.000Z',
+        },
+      ],
+    });
+    const createTxSpy = jest.spyOn(transactionsApi, 'create').mockResolvedValue({} as never);
+
+    const result = await processAutoDetectedDrafts();
+
+    expect(createAccSpy).toHaveBeenCalledWith({
+      name: 'Primary Bank Account',
+      type: 'BANK',
+      balance: 0,
+    });
+    expect(createTxSpy).toHaveBeenCalledTimes(2);
+    expect(createTxSpy).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        title: 'Salary',
+        amount: 20000,
+        type: 'INCOME',
+        categoryId: 'cat-salary',
+        accountId: 'acc-primary',
+        paymentMethod: 'BANK_TRANSFER',
+        source: 'UPI_NOTIFICATION',
+        externalRef: 'upi:salary20k',
+      }),
+    );
+    expect(createTxSpy).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        title: 'Zomato',
+        amount: 450,
+        type: 'EXPENSE',
+        categoryId: 'cat-food',
+        accountId: 'acc-primary',
+        paymentMethod: 'UPI',
+        source: 'UPI_NOTIFICATION',
+        externalRef: 'upi:zomato450',
+      }),
+    );
+    expect(dismissSpy).toHaveBeenCalledTimes(2);
+    expect(result).toEqual({ recorded: 2, skippedOrPending: 0 });
   });
 });

@@ -157,6 +157,13 @@ export interface CategorySpendingPoint {
   percentage: number;
 }
 
+export interface CounterpartySummaryPoint {
+  label: string;
+  amount: number;
+  count: number;
+  percentage: number;
+}
+
 export interface DashboardSummaryResponse {
   month: number;
   year: number;
@@ -168,6 +175,8 @@ export interface DashboardSummaryResponse {
   overallBudget: BudgetDto | null;
   incomeVsExpenseSeries: IncomeExpensePoint[];
   categoryBreakdown: CategorySpendingPoint[];
+  incomeSources?: CounterpartySummaryPoint[];
+  expenseMerchants?: CounterpartySummaryPoint[];
   recentTransactions: TransactionDto[];
   accountCount: number;
 }
