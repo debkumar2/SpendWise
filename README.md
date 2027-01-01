@@ -136,3 +136,4 @@ npx detox test --configuration android.emu.debug
 - **Reports & Exports**: `GET /reports/monthly`, `GET /reports/quarterly`, `GET /reports/yearly`, `GET /reports/custom`, `GET /reports/export/pdf`, `GET /reports/export/xlsx`
 - **Insights & Notifications**: `GET /insights`, `GET /notifications/preferences`, `PATCH /notifications/preferences`, `GET /notifications/alerts`, `POST /notifications/alerts/:id/read`
 - **Imports, Recurring, Backup & Sync**: `POST /imports/preview`, `POST /imports/confirm`, `GET /imports/history`, `GET/POST/PATCH/DELETE /recurring`, `POST /recurring/:id/pause`, `POST /recurring/:id/resume`, `POST /recurring/process-due`, `GET /backup/export`, `POST /backup/restore`, `POST /sync/batch`
+"# SpendWise" 
